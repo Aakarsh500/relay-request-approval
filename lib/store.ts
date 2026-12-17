@@ -27,10 +27,16 @@ export function openStore(filename: string) {
     );
     return item;
   }
-  const count = () =>
-    Number(db.prepare("SELECT count(*) AS n FROM requests").get()?.n);
+  const nextId = () =>
+    Number(
+      db
+        .prepare(
+          "SELECT COALESCE(MAX(CAST(substr(id,5) AS INTEGER)),0)+1 AS n FROM requests",
+        )
+        .get()?.n,
+    );
   transaction(() => {
-    if (!count()) seed(Date.now()).forEach(save);
+    if (nextId() === 1) seed(Date.now()).forEach(save);
   });
   function read(id: string) {
     const row = db.prepare("SELECT data FROM requests WHERE id=?").get(id);
@@ -75,7 +81,7 @@ export function openStore(filename: string) {
     },
     create(actor: User, data: Draft) {
       return transaction(() =>
-        save(createDraft(actor, data, "REQ-" + (1025 + count()))),
+        save(createDraft(actor, data, "REQ-" + nextId())),
       );
     },
     change(actor: User, id: string, change: Change) {

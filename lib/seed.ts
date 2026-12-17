@@ -150,9 +150,12 @@ const examples: [string, Category, Status, string][] = [
 export function seed(now: number): Item[] {
   const [creator, reviewer] = people;
   return examples.map(([title, category, status, description], index) => {
-    const end =
-      now - [12, 95, 210, 345, 1340, 1550, 2700, 3100][index] * 60000 ||
-      now - (index - 5) * 86400000;
+    const ages = [
+      12, 95, 210, 345, 1340, 1550, 2700, 3100, 4820, 7020, 7670, 7910, 8230,
+      10900, 11650, 13000, 14530, 15600, 16150, 17000, 18800, 19800, 20800,
+      23700,
+    ];
+    const end = now - ages[index] * 60000;
     const start =
       end -
       (status === "Draft" ? 0 : status === "Submitted" ? 900000 : 15300000);

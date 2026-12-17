@@ -122,17 +122,15 @@ describe("Jev draft checks", () => {
   it.each([0.3, 0.9])(
     "returns bounded advice for confidence %s",
     async (confidence) => {
-      const mock = vi
-        .fn()
-        .mockResolvedValue(
-          Response.json({
-            answers: {
-              category: { choice: "Access", confidence },
-              clear: { noul: 0.9 },
-              reason: { noul: 0.2 },
-            },
-          }),
-        );
+      const mock = vi.fn().mockResolvedValue(
+        Response.json({
+          answers: {
+            category: { choice: "Access", confidence },
+            clear: { noul: 0.9 },
+            reason: { noul: 0.2 },
+          },
+        }),
+      );
       vi.stubGlobal("fetch", mock);
       expect(await checkDraft(draft, "secret")).toEqual({
         category: confidence > 0.65 ? "Access" : null,

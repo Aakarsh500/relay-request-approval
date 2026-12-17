@@ -22,7 +22,10 @@ export async function payload<T>(req: Request, schema: ZodType<T>) {
   if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
     throw new Problem(415, "JSON_REQUIRED", "Expected JSON.");
   const origin = req.headers.get("origin");
-  if (origin && new URL(origin).host !== req.headers.get("host"))
+  if (
+    origin &&
+    (!URL.canParse(origin) || new URL(origin).host !== req.headers.get("host"))
+  )
     throw new Problem(403, "BAD_ORIGIN", "Cross-origin changes are disabled.");
   let body: unknown;
   try {
