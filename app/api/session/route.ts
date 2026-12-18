@@ -1,3 +1,4 @@
+import { hasKey } from "@/lib/gemini";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { people } from "@/lib/model";
@@ -29,7 +30,7 @@ export function POST(req: Request) {
     }
     return {
       user,
-      jev: Boolean(process.env.TYPESAFE_API_KEY?.trim()),
+      gemini: hasKey(process.env.GEMINI_API_KEY),
       items: store().list(user),
     };
   });

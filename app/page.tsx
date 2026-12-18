@@ -6,6 +6,7 @@ import {
   type User,
   type Item,
   type Draft,
+  type Advice,
   type Action,
   labels,
 } from "@/lib/model";
@@ -18,7 +19,7 @@ import { Summary } from "@/components/summary";
 import { RequestList } from "@/components/request-list";
 import { Editor, Details, Confirm } from "@/components/request-dialogs";
 
-type Session = { user: User; items: Item[]; jev: boolean };
+type Session = { user: User; items: Item[]; gemini: boolean };
 type Pending = { item?: Item; action: Action; draft?: Draft };
 type Modal = { type: "details"; item: Item } | { type: "edit"; item?: Item };
 
@@ -74,6 +75,21 @@ export default function Page() {
     setView(v);
     setReset((n) => n + 1);
     window.scrollTo(0, 0);
+  }
+  function onAdvice(item: Item, advice: Advice) {
+    const update = (i: Item) =>
+      i.id === item.id && i.history.length === item.history.length
+        ? { ...i, advice }
+        : i;
+    setSession(
+      (previous) =>
+        previous && { ...previous, items: previous.items.map(update) },
+    );
+    setModal((previous) =>
+      previous?.type === "details"
+        ? { ...previous, item: update(previous.item) }
+        : previous,
+    );
   }
   function open(item: Item) {
     setModal({ type: "details", item });
@@ -153,7 +169,7 @@ export default function Page() {
         <Skeleton className="h-[55vh]" />
       </main>
     );
-  const { items, user, jev } = session;
+  const { items, user, gemini } = session;
   const creator = user.role === "Creator";
   const title = viewTitle(view, creator);
   return (
@@ -203,6 +219,8 @@ export default function Page() {
         </div>
         {view === "All" && <Summary items={items} go={go} now={now} />}
         <RequestList
+          enabled={gemini}
+          onAdvice={onAdvice}
           key={view + user.id + reset}
           items={items}
           creator={creator}
@@ -214,6 +232,8 @@ export default function Page() {
       </main>
       {modal?.type === "details" && (
         <Details
+          enabled={gemini}
+          onAdvice={onAdvice}
           creator={creator}
           close={close}
           item={modal.item}
@@ -224,7 +244,7 @@ export default function Page() {
       {modal?.type === "edit" && (
         <Editor
           item={modal.item}
-          enabled={jev}
+          enabled={gemini}
           close={close}
           busy={busy}
           save={(draft, submit) =>

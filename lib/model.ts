@@ -53,11 +53,13 @@ export type Item = Draft & {
   createdBy: string;
   status: Status;
   history: Event[];
+  advice?: Advice;
 };
 export type Advice = {
   category: Category | null;
   clear: boolean;
   reason: boolean;
+  urgent: boolean;
 };
 export const labels = {
   create: "Draft created",

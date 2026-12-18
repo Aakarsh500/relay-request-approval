@@ -324,7 +324,7 @@ export function Navigation({
           </DialogDescription>
           <div className="space-y-4 leading-6">
             <p>
-              <strong>Creator</strong> · Save drafts, check them with Jev,
+              <strong>Creator</strong> · Save drafts, check them with Gemini,
               submit for review or cancel before a decision.
             </p>
             <p>

@@ -1,14 +1,44 @@
+import { createHash } from "node:crypto";
+import { model } from "./gemini";
+import type { Advice } from "./model";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { type User, type Item, type Draft, type Change, latest } from "./model";
 import { createDraft, applyChange, visible, Problem } from "./workflow";
 import { seed } from "./seed";
 
+type CheckInput = Pick<Item, "createdBy" | "title" | "description">;
+function fingerprint(input: CheckInput) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        model,
+        2,
+        input.createdBy,
+        input.title,
+        input.description,
+      ]),
+    )
+    .digest("hex");
+}
 export function openStore(filename: string) {
   const db = new DatabaseSync(filename);
   db.exec(
     "PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT NOT NULL, expires INTEGER NOT NULL)",
   );
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS assessments (digest TEXT PRIMARY KEY, result TEXT NOT NULL)",
+  );
+  const findAdvice = db.prepare(
+    "SELECT result FROM assessments WHERE digest=?",
+  );
+  function advice(input: CheckInput): Advice | undefined {
+    const row = findAdvice.get(fingerprint(input));
+    return row ? JSON.parse(String(row.result)) : undefined;
+  }
+  function withAdvice(item: Item): Item {
+    return { ...item, advice: advice(item) };
+  }
   function transaction<T>(run: () => T) {
     db.exec("BEGIN IMMEDIATE");
     try {
@@ -25,7 +55,7 @@ export function openStore(filename: string) {
       item.id,
       JSON.stringify(item),
     );
-    return item;
+    return withAdvice(item);
   }
   const nextId = () =>
     Number(
@@ -44,6 +74,13 @@ export function openStore(filename: string) {
     return JSON.parse(String(row.data)) as Item;
   }
   return {
+    advice,
+    remember(input: CheckInput, value: Advice) {
+      db.prepare("INSERT OR REPLACE INTO assessments VALUES (?,?)").run(
+        fingerprint(input),
+        JSON.stringify(value),
+      );
+    },
     close: () => db.close(),
     session(token: string) {
       return db
@@ -71,13 +108,14 @@ export function openStore(filename: string) {
         .all()
         .map((row) => JSON.parse(String(row.data)) as Item)
         .filter((item) => visible(actor, item))
+        .map(withAdvice)
         .sort((a, b) => latest(b).at - latest(a).at);
     },
     get(actor: User, id: string) {
       const item = read(id);
       if (!visible(actor, item))
         throw new Problem(403, "FORBIDDEN", "You cannot view this request.");
-      return item;
+      return withAdvice(item);
     },
     create(actor: User, data: Draft) {
       return transaction(() =>

@@ -8,7 +8,7 @@ import {
 } from "../lib/model";
 import { createDraft, transition, applyChange } from "../lib/workflow";
 import { openStore } from "../lib/store";
-import { checkDraft } from "../lib/jev";
+import { assess } from "../lib/gemini";
 const [owner, reviewer] = people;
 const data = draftSchema.parse({
   title: "Figma",
@@ -109,12 +109,12 @@ describe("Workflow matrix", () => {
     }
   });
 });
-describe("Jev draft checks", () => {
+describe("Gemini Decision 2 checks", () => {
   afterEach(() => vi.unstubAllGlobals());
-  it("does not contact TypeSafe when disabled", async () => {
+  it("does not contact Google when disabled", async () => {
     const mock = vi.fn();
     vi.stubGlobal("fetch", mock);
-    await expect(checkDraft(data, undefined)).rejects.toMatchObject({
+    await expect(assess(data, undefined)).rejects.toMatchObject({
       status: 503,
     });
     expect(mock).not.toHaveBeenCalled();
@@ -125,19 +125,28 @@ describe("Jev draft checks", () => {
       const mock = vi.fn().mockResolvedValue(
         Response.json({
           answers: {
-            category: { choice: "Access", confidence },
-            clear: { noul: 0.9 },
-            reason: { noul: 0.2 },
+            category: { type: "choice", choice: "Access", confidence },
+            clear: { type: "noul", noul: 0.9 },
+            urgent: { type: "noul", noul: 0.81 },
+            reason: { type: "noul", noul: 0.2 },
           },
         }),
       );
       vi.stubGlobal("fetch", mock);
-      expect(await checkDraft(draft, "secret")).toEqual({
+      expect(await assess(draft, "secret")).toEqual({
         category: confidence > 0.65 ? "Access" : null,
         clear: true,
         reason: false,
+        urgent: true,
       });
-      expect(JSON.parse(mock.mock.calls[0][1].body).state).toEqual({
+      const [url, options] = mock.mock.calls[0];
+      expect(url).toBe(
+        "https://generativelanguage.googleapis.com/v1beta/decisions",
+      );
+      expect(options.headers["x-goog-api-key"]).toBe("secret");
+      const body = JSON.parse(options.body);
+      expect(body.model).toBe("gemini-decision-2");
+      expect(JSON.parse(body.input)).toEqual({
         title: data.title,
         description: data.description,
       });
@@ -150,7 +159,7 @@ describe("Jev draft checks", () => {
         .fn()
         .mockResolvedValue(Response.json({ answers: { status: "Approved" } })),
     );
-    await expect(checkDraft(data, "secret")).rejects.toMatchObject({
+    await expect(assess(data, "secret")).rejects.toMatchObject({
       status: 502,
     });
   });

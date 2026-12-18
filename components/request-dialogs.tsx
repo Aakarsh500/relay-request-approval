@@ -1,12 +1,5 @@
 import { useState } from "react";
-import {
-  Pencil,
-  Sparkles,
-  Check,
-  CircleDashed,
-  Send,
-  Save,
-} from "lucide-react";
+import { Pencil, Send, Save } from "lucide-react";
 import {
   type Advice,
   type Draft,
@@ -17,6 +10,7 @@ import {
   people,
   draftSchema,
 } from "@/lib/model";
+import { CheckPanel, checkSaved, type OnAdvice } from "./gemini";
 import { api, message } from "@/lib/client";
 import { toast } from "sonner";
 import { Badge, CategoryIcon, EventLine, Spin } from "./presentation";
@@ -63,7 +57,7 @@ export function Editor({
   const [category, setCategory] = useState<Category>(item?.category ?? "Other");
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
-  const [advice, setAdvice] = useState<Advice>();
+  const [advice, setAdvice] = useState<Advice | undefined>(item?.advice);
   const [discard, setDiscard] = useState(false);
   const dirty =
     title !== (item?.title ?? "") ||
@@ -174,97 +168,15 @@ export function Editor({
               {error}
             </p>
           )}
-          <div className="rounded-xl border border-indigo-200/60 bg-indigo-50/65 p-3.5 dark:border-indigo-400/20 dark:bg-indigo-400/10">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="flex items-center gap-2 font-semibold text-indigo-700 dark:text-indigo-300">
-                <Sparkles size={16} />
-                Jev draft check
-              </h3>
-              {enabled && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy || checking}
-                  onClick={check}
-                >
-                  {checking ? (
-                    <>
-                      <Spin />
-                      Checking…
-                    </>
-                  ) : advice ? (
-                    "Recheck"
-                  ) : (
-                    "Check draft"
-                  )}
-                </Button>
-              )}
-            </div>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              {enabled
-                ? "Optional. Checking sends only the title and description to TypeSafe."
-                : "Check for missing details and get a category suggestion. Live checks are off."}
-            </p>
-            {!enabled && (
-              <details className="mt-2 text-xs leading-5">
-                <summary className="cursor-pointer font-medium text-indigo-700 dark:text-indigo-300">
-                  See an example and setup
-                </summary>
-                <p className="mt-2">
-                  For “I need editor access to Figma”, Jev could suggest{" "}
-                  <strong>Access</strong> and ask you to explain why you need
-                  it.
-                </p>
-                <p className="mt-1">
-                  To enable checks, add <code>TYPESAFE_API_KEY</code> to{" "}
-                  <code>.env.local</code> and restart Relay.
-                </p>
-              </details>
-            )}
-            {advice && (
-              <div aria-live="polite" className="mt-3 space-y-2 text-[13px]">
-                {[
-                  {
-                    ok: advice.clear,
-                    text: advice.clear
-                      ? "The requested action is clear."
-                      : "Specify what the reviewer should authorize.",
-                  },
-                  {
-                    ok: advice.reason,
-                    text: advice.reason
-                      ? "You’ve explained why you need it."
-                      : "Add a reason or explain who will benefit.",
-                  },
-                ].map(({ ok, text }) => (
-                  <p className="flex items-center gap-2" key={text}>
-                    {ok ? (
-                      <Check size={15} className="text-emerald-600" />
-                    ) : (
-                      <CircleDashed size={15} className="text-amber-600" />
-                    )}
-                    {text}
-                  </p>
-                ))}
-                <div className="flex items-center justify-between border-t pt-2">
-                  {advice.category
-                    ? "Suggested category · " + advice.category
-                    : "No clear category. Choose one above."}
-                  {advice.category && advice.category !== category && (
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      onClick={() => setCategory(advice.category!)}
-                    >
-                      Apply
-                    </Button>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
+          <CheckPanel
+            enabled={enabled}
+            checking={checking}
+            run={check}
+            disabled={busy}
+            advice={advice}
+            category={category}
+            apply={setCategory}
+          />
           <div className="flex flex-wrap justify-end gap-2 pt-1">
             <Button variant="outline" type="submit" disabled={busy || checking}>
               {busy ? <Spin /> : <Save />}Save draft
@@ -303,13 +215,28 @@ export function Details({
   close,
   edit,
   act,
+  enabled,
+  onAdvice,
 }: {
+  enabled: boolean;
+  onAdvice: OnAdvice;
   item: Item;
   creator: boolean;
   close: () => void;
   edit: () => void;
   act: (a: Action) => void;
 }) {
+  const [checking, setChecking] = useState(false);
+  async function run() {
+    setChecking(true);
+    try {
+      onAdvice(item, await checkSaved(item));
+    } catch (e) {
+      toast.error(message(e));
+    } finally {
+      setChecking(false);
+    }
+  }
   return (
     <Sheet open onOpenChange={close}>
       <SheetContent className="w-full gap-0 overflow-auto sm:max-w-[480px]">
@@ -331,6 +258,19 @@ export function Details({
           <p className="leading-6 whitespace-pre-wrap text-muted-foreground wrap-anywhere">
             {item.description}
           </p>
+          {(item.advice ||
+            item.status === "Submitted" ||
+            item.status === "Draft") && (
+            <div className="mt-6">
+              <CheckPanel
+                enabled={enabled}
+                checking={checking}
+                run={run}
+                advice={item.advice}
+                category={item.category}
+              />
+            </div>
+          )}
           <h3 className="mt-7 mb-5 border-t pt-6 font-semibold">
             Activity timeline
           </h3>
