@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { randomBytes } from "node:crypto";
 import { POST as session } from "@/app/api/session/route";
+import { POST as check } from "@/app/api/check/route";
 import { POST as create, GET as list } from "@/app/api/requests/route";
 import { PATCH as change } from "@/app/api/requests/[id]/route";
 import type { Item } from "@/lib/model";
@@ -24,7 +25,62 @@ async function start() {
 }
 afterEach(() => {
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   jar.clear();
+});
+function fakeChecks() {
+  vi.stubEnv("GEMINI_API_KEY", "test-only");
+  const mock = vi.fn(async () =>
+    Response.json({
+      answers: {
+        category: { type: "choice", choice: "Access", confidence: 0.95 },
+        clear: { type: "noul", noul: 0.9 },
+        reason: { type: "noul", noul: 0.85 },
+        urgent: { type: "noul", noul: 0.1 },
+      },
+    }),
+  );
+  vi.stubGlobal("fetch", mock);
+  return mock;
+}
+it("keeps live checks through saving, submitting and switching roles", async () => {
+  const mock = fakeChecks();
+  await start();
+  const input = {
+    title: "Dashboard access",
+    description: "I need to verify the metrics.",
+  };
+  const before = jar.get("relay_demo_v1");
+  const result = await (await check(json(input))).json();
+  expect(result.category).toBe("Access");
+  expect(jar.get("relay_demo_v1")).toBe(before);
+  const draft = await (await create(json(input))).json();
+  expect(draft.advice).toEqual(result);
+  await change(json({ action: "submit", version: 1 }), {
+    params: Promise.resolve({ id: draft.id }),
+  });
+  const reviewer = await (await session(json({ id: "maya" }))).json();
+  expect(
+    reviewer.items.find((item: Item) => item.id === draft.id).advice,
+  ).toEqual(result);
+  expect(
+    await (await check(json({ id: draft.id, version: 2 }))).json(),
+  ).toEqual(result);
+  expect(mock).toHaveBeenCalledTimes(1);
+});
+it("throttles bursts while keeping cached advice available", async () => {
+  const mock = fakeChecks();
+  await start();
+  const request = (n: number) => {
+    const req = json({ title: "Test " + n, description: "Access request" });
+    req.headers.set("x-vercel-forwarded-for", "192.0.2.9");
+    return req;
+  };
+  for (let i = 0; i < 15; i++)
+    expect((await check(request(i))).status).toBe(200);
+  expect((await check(request(15))).status).toBe(429);
+  expect((await check(request(0))).status).toBe(200);
+  expect(mock).toHaveBeenCalledTimes(15);
 });
 it("keeps the workflow across functions, isolated from other browsers", async () => {
   await start();

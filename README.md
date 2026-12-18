@@ -4,11 +4,13 @@ Relay is a request and approval app. Creators prepare requests and track their p
 
 ## Hosted demo
 
-Try both roles in the same browser using sample data. Each browser gets a separate 24-hour workspace. The public demo runs the complete manual workflow. Run locally to try the optional Gemini checks with your own key.
+[Open Relay on Vercel](https://relay-request-approval.vercel.app). Try both roles in the same browser using sample data. Each browser gets a separate 24-hour workspace. Choose **Check draft** to get a live Gemini Decision 2 suggestion, then submit the request and switch to Reviewer to see the result. Only a reviewer can approve or reject it.
 
 On Vercel, each API call restores an in-memory SQLite database from the seed data and an encrypted, HTTP-only cookie containing the changes and demo session. This keeps visitors separate. Clearing cookies resets the demo. Storage is limited to a small set of changes, and simultaneous writes from multiple tabs can overwrite each other. For shared use, replace this demo storage with a durable database and authenticated accounts.
 
-To deploy your own demo, select Node.js 24 and set the server-only environment variable `RELAY_DEMO_SECRET` to a random 32-byte hex string. Generate one with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. Leave `GEMINI_API_KEY` unset on a public demo.
+To deploy your own demo, select Node.js 24 and set the server-only environment variable `RELAY_DEMO_SECRET` to a random 32-byte hex string. Generate one with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. For live checks, add `GEMINI_API_KEY` as a production secret and redeploy. Never prefix either variable with `NEXT_PUBLIC_`.
+
+The hosted app keeps the 24 most recent checks in a separate encrypted cookie. Each server instance limits uncached checks to 15 per IP address per minute. Public visitors share the project's Google API quota. This per-instance limit cannot enforce a global spending cap. Configure provider quotas before sharing a deployment that uses paid API access.
 
 ![Relay creator dashboard with request totals, category filters and status history](docs/dashboard.png)
 
@@ -74,7 +76,7 @@ flowchart TD
 
 The brief allows cancellation before approval. Relay interprets rejection as a completed decision and only allows cancellation from Draft or Submitted. Reviewers can see requests that have been submitted at least once. They cannot see private drafts or drafts cancelled before submission. Direct submission saves a draft first and then submits it. If submission fails, the draft remains available.
 
-**Demo identity.** The role switcher signs into one of two predefined accounts without a password. The server maps a random HTTP-only session cookie to a user and derives their role. Anyone running the demo can choose either account. Require authenticated identities and restrict access to the Gemini endpoint before enabling live checks on the public internet.
+**Demo identity.** The role switcher signs into one of two predefined accounts without a password. The server maps a random HTTP-only session cookie to a user and derives their role. Anyone running the demo can choose either account. A production application handling real data would require authenticated identities and shared rate limits.
 
 ## Gemini Decision 2
 

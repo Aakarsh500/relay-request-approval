@@ -27,8 +27,13 @@ export type Workspace = {
   changes: Item[];
   session?: { token: string; user: string; expires: number };
 };
+export type Assessments = { digest: string; result: string }[];
 
-export function openStore(filename: string, workspace?: Workspace) {
+export function openStore(
+  filename: string,
+  workspace?: Workspace,
+  cached: Assessments = [],
+) {
   const db = new DatabaseSync(filename);
   db.exec(
     "PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT NOT NULL, expires INTEGER NOT NULL)",
@@ -75,6 +80,9 @@ export function openStore(filename: string, workspace?: Workspace) {
         .get()?.n,
     );
   transaction(() => {
+    for (const { digest, result } of cached) {
+      db.prepare("INSERT INTO assessments VALUES (?,?)").run(digest, result);
+    }
     if (nextId() === 1)
       seed(workspace?.started ?? Date.now()).forEach((item) =>
         save(item, false),
@@ -95,6 +103,14 @@ export function openStore(filename: string, workspace?: Workspace) {
     return JSON.parse(String(row.data)) as Item;
   }
   return {
+    recentChecks() {
+      return db
+        .prepare(
+          "SELECT digest,result FROM assessments ORDER BY rowid DESC LIMIT 24",
+        )
+        .all()
+        .reverse() as Assessments;
+    },
     snapshot(): Workspace {
       if (!workspace) throw new Error("Only demo workspaces have snapshots");
       const session = db

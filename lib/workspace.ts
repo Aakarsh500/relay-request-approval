@@ -1,13 +1,24 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHmac,
+  randomBytes,
+} from "node:crypto";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { cookies } from "next/headers";
-import { openStore, requestStore, type Workspace } from "./store";
+import {
+  openStore,
+  requestStore,
+  type Workspace,
+  type Assessments,
+} from "./store";
 import { Problem } from "./workflow";
 
 const cookieName = "relay_demo_v1";
+const checksCookie = "relay_checks_v1";
 const day = 86400;
 
-function restore(value: string | undefined, key: Buffer): Workspace {
+function restore<T>(value: string | undefined, key: Buffer): T | undefined {
   if (value) {
     try {
       const bytes = Buffer.from(value, "base64url");
@@ -22,13 +33,11 @@ function restore(value: string | undefined, key: Buffer): Workspace {
         decipher.final(),
       ]);
       const data = inflateRawSync(compressed, { maxOutputLength: 256 * 1024 });
-      const saved: Workspace = JSON.parse(data.toString());
-      if (saved.started + day * 1000 > Date.now()) return saved;
+      return JSON.parse(data.toString()) as T;
     } catch {
       // An invalid cookie or a rotated key starts a clean, isolated demo.
     }
   }
-  return { started: Date.now(), changes: [] };
 }
 
 function seal(json: string, key: Buffer) {
@@ -51,7 +60,7 @@ function seal(json: string, key: Buffer) {
 }
 
 // Reuse the local workflow and SQLite transactions in ephemeral functions.
-// Only changed items and the current demo identity travel between requests.
+// Store checks separately so a slow model response cannot overwrite a newer edit.
 export async function withWorkspace<T>(run: () => Promise<T>) {
   const secret = process.env.RELAY_DEMO_SECRET;
   if (!secret && !process.env.VERCEL) return run();
@@ -59,19 +68,33 @@ export async function withWorkspace<T>(run: () => Promise<T>) {
     throw new Error("Missing demo configuration");
   const key = Buffer.from(secret, "hex");
   const jar = await cookies();
-  const original = restore(jar.get(cookieName)?.value, key);
-  const db = openStore(":memory:", original);
+  const saved = restore<Workspace>(jar.get(cookieName)?.value, key);
+  const original =
+    saved && saved.started + day * 1000 > Date.now()
+      ? saved
+      : { started: Date.now(), changes: [] };
+  const checksKey = createHmac("sha256", key)
+    .update(checksCookie + ":" + original.started)
+    .digest();
+  const cached =
+    restore<Assessments>(jar.get(checksCookie)?.value, checksKey) ?? [];
+  const options = {
+    httpOnly: true,
+    secure: true,
+    sameSite: "strict" as const,
+    path: "/api",
+    expires: new Date(original.started + day * 1000),
+  };
+  const db = openStore(":memory:", original, cached);
   try {
     const result = await requestStore.run(db, run);
     const updated = JSON.stringify(db.snapshot());
     if (updated !== JSON.stringify(original)) {
-      jar.set(cookieName, seal(updated, key), {
-        httpOnly: true,
-        secure: true,
-        sameSite: "strict",
-        path: "/api",
-        expires: new Date(original.started + day * 1000),
-      });
+      jar.set(cookieName, seal(updated, key), options);
+    }
+    const checks = JSON.stringify(db.recentChecks());
+    if (checks !== JSON.stringify(cached)) {
+      jar.set(checksCookie, seal(checks, checksKey), options);
     }
     return result;
   } finally {
