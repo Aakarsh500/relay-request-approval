@@ -5,7 +5,7 @@ import { people } from "@/lib/model";
 import { store } from "@/lib/store";
 import { respond, currentUser, payload } from "@/lib/http";
 
-// Explicit identity switch for the local demo only.
+// Explicit identity switch for the demo.
 export function POST(req: Request) {
   return respond(async () => {
     const { id } = await payload(
@@ -30,6 +30,7 @@ export function POST(req: Request) {
     }
     return {
       user,
+      demo: Boolean(process.env.RELAY_DEMO_SECRET),
       gemini: hasKey(process.env.GEMINI_API_KEY),
       items: store().list(user),
     };

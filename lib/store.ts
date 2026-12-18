@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { model } from "./gemini";
 import type { Advice } from "./model";
 import { DatabaseSync } from "node:sqlite";
@@ -21,7 +22,13 @@ function fingerprint(input: CheckInput) {
     )
     .digest("hex");
 }
-export function openStore(filename: string) {
+export type Workspace = {
+  started: number;
+  changes: Item[];
+  session?: { token: string; user: string; expires: number };
+};
+
+export function openStore(filename: string, workspace?: Workspace) {
   const db = new DatabaseSync(filename);
   db.exec(
     "PRAGMA busy_timeout=5000; CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY, data TEXT NOT NULL); CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user TEXT NOT NULL, expires INTEGER NOT NULL)",
@@ -50,11 +57,13 @@ export function openStore(filename: string) {
       throw error;
     }
   }
-  function save(item: Item) {
+  const changes = new Map<string, Item>();
+  function save(item: Item, track = true) {
     db.prepare("INSERT OR REPLACE INTO requests VALUES (?,?)").run(
       item.id,
       JSON.stringify(item),
     );
+    if (workspace && track) changes.set(item.id, item);
     return withAdvice(item);
   }
   const nextId = () =>
@@ -66,7 +75,19 @@ export function openStore(filename: string) {
         .get()?.n,
     );
   transaction(() => {
-    if (nextId() === 1) seed(Date.now()).forEach(save);
+    if (nextId() === 1)
+      seed(workspace?.started ?? Date.now()).forEach((item) =>
+        save(item, false),
+      );
+    workspace?.changes.forEach((item) => save(item));
+    if (workspace?.session) {
+      const { token, user, expires } = workspace.session;
+      db.prepare("INSERT INTO sessions VALUES (?,?,?)").run(
+        token,
+        user,
+        expires,
+      );
+    }
   });
   function read(id: string) {
     const row = db.prepare("SELECT data FROM requests WHERE id=?").get(id);
@@ -74,6 +95,19 @@ export function openStore(filename: string) {
     return JSON.parse(String(row.data)) as Item;
   }
   return {
+    snapshot(): Workspace {
+      if (!workspace) throw new Error("Only demo workspaces have snapshots");
+      const session = db
+        .prepare(
+          "SELECT token,user,expires FROM sessions ORDER BY rowid DESC LIMIT 1",
+        )
+        .get() as Workspace["session"];
+      return {
+        started: workspace.started,
+        changes: [...changes.values()],
+        session,
+      };
+    },
     advice,
     remember(input: CheckInput, value: Advice) {
       db.prepare("INSERT OR REPLACE INTO assessments VALUES (?,?)").run(
@@ -128,7 +162,12 @@ export function openStore(filename: string) {
   };
 }
 let instance: ReturnType<typeof openStore> | undefined;
+export const requestStore = new AsyncLocalStorage<
+  ReturnType<typeof openStore>
+>();
 export function store() {
+  const scoped = requestStore.getStore();
+  if (scoped) return scoped;
   if (!instance) {
     mkdirSync(".data", { recursive: true });
     instance = openStore(".data/relay.sqlite");

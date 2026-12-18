@@ -1,6 +1,14 @@
 # Relay
 
-Relay is a local request and approval app. Creators prepare requests and track their progress. Reviewers approve or reject submitted work. Every workflow change adds an entry to the request timeline. Gemini Decision 2 helps creators fill gaps and reviewers spot time-sensitive requests.
+Relay is a request and approval app. Creators prepare requests and track their progress. Reviewers approve or reject submitted work. Every workflow change adds an entry to the request timeline. Optional Gemini Decision 2 checks help creators fill gaps and reviewers spot time-sensitive requests.
+
+## Hosted demo
+
+Try both roles in the same browser using sample data. Each browser gets a separate 24-hour workspace. The public demo runs the complete manual workflow. Run locally to try the optional Gemini checks with your own key.
+
+On Vercel, each API call restores an in-memory SQLite database from the seed data and an encrypted, HTTP-only cookie containing the changes and demo session. This keeps visitors separate. Clearing cookies resets the demo. Storage is limited to a small set of changes, and simultaneous writes from multiple tabs can overwrite each other. For shared use, replace this demo storage with a durable database and authenticated accounts.
+
+To deploy your own demo, select Node.js 24 and set the server-only environment variable `RELAY_DEMO_SECRET` to a random 32-byte hex string. Generate one with `node -p "require('node:crypto').randomBytes(32).toString('hex')"`. Leave `GEMINI_API_KEY` unset on a public demo.
 
 ![Relay creator dashboard with request totals, category filters and status history](docs/dashboard.png)
 
@@ -66,7 +74,7 @@ flowchart TD
 
 The brief allows cancellation before approval. Relay interprets rejection as a completed decision and only allows cancellation from Draft or Submitted. Reviewers can see requests that have been submitted at least once. They cannot see private drafts or drafts cancelled before submission. Direct submission saves a draft first and then submits it. If submission fails, the draft remains available.
 
-**Demo identity.** The role switcher signs into one of two predefined accounts without a password. The server maps a random HTTP-only session cookie to a user and derives their role. Anyone running the demo can choose either account. Replace demo sign-in with authenticated identities and restrict access to the Gemini endpoint before any public deployment.
+**Demo identity.** The role switcher signs into one of two predefined accounts without a password. The server maps a random HTTP-only session cookie to a user and derives their role. Anyone running the demo can choose either account. Require authenticated identities and restrict access to the Gemini endpoint before enabling live checks on the public internet.
 
 ## Gemini Decision 2
 

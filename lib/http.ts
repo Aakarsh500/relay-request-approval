@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { type ZodType, ZodError } from "zod";
 import { people } from "./model";
 import { store } from "./store";
+import { withWorkspace } from "./workspace";
 import { Problem } from "./workflow";
 export async function currentUser() {
   const token = (await cookies()).get("relay_session")?.value;
@@ -37,7 +38,7 @@ export async function payload<T>(req: Request, schema: ZodType<T>) {
 }
 export async function respond(run: () => Promise<unknown>, status = 200) {
   try {
-    return Response.json(await run(), {
+    return Response.json(await withWorkspace(run), {
       status,
       headers: { "Cache-Control": "no-store" },
     });

@@ -19,7 +19,7 @@ import { Summary } from "@/components/summary";
 import { RequestList } from "@/components/request-list";
 import { Editor, Details, Confirm } from "@/components/request-dialogs";
 
-type Session = { user: User; items: Item[]; gemini: boolean };
+type Session = { user: User; items: Item[]; gemini: boolean; demo: boolean };
 type Pending = { item?: Item; action: Action; draft?: Draft };
 type Modal = { type: "details"; item: Item } | { type: "edit"; item?: Item };
 
@@ -198,6 +198,11 @@ export default function Page() {
             <h1 className="text-[24px] leading-tight font-semibold tracking-[-.04em] sm:text-[30px]">
               {title}
             </h1>
+            {session.demo && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                24-hour demo · Use sample data and switch roles in this browser.
+              </p>
+            )}
             <p className="mt-1.5 hidden text-sm text-muted-foreground sm:block">
               {view === "All"
                 ? creator
